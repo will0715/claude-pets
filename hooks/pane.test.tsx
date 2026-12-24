@@ -2,7 +2,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On, RenderPropsOf } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import type { World } from '../types'
-import { adopt, ART_WIDTH, emptyWorld } from './logic'
+import { adopt, emptyWorld } from './logic'
+import { PIXEL_WIDTH } from './pixels'
 import { alone, NOON } from './fixtures'
 
 test('adopt and play from the pane on terminal and desktop', async ($, on) => {
@@ -92,7 +93,7 @@ async function encounters($: Engine, on: On, otherLeads: boolean) {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const ui = await $.ui.mount({ plugin: 'pets', surface: 'terminal', component: 'Pane', props: { title: 'Pets', bodyColumns: ART_WIDTH } as RenderPropsOf['Pane'], requestId: 'pets', viewport: { columns: 50, rows: 30 } })
+  const ui = await $.ui.mount({ plugin: 'pets', surface: 'terminal', component: 'Pane', props: { title: 'Pets', bodyColumns: PIXEL_WIDTH + 1 } as RenderPropsOf['Pane'], requestId: 'pets', viewport: { columns: 50, rows: 30 } })
   await clock.advance(100 * 800)
   await ui.unmount()
   return ((store.get('world') as World).events).filter(ev => /玩在一起|拍了|嗅嗅/.test(ev.text)).length

@@ -3,7 +3,8 @@ import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
 import type { Activity, Leader, Reaction, World } from '../types'
 import type { Encounter, Walker } from './logic'
-import { isHuman, overlayOf, petLabel, needsBreak, record, touchActivity, isNight, absenceSummary, act, adopt, formatEvent, merge, need, sadTransitions, parseCommand, recentEvents, rename, USAGE, ART_WIDTH, bar, cycle, befriend, cheer, claimLeader, decay, emptyWorld, fit, isTestCommand, meet, MEET_COOLDOWN, migrate, newWalker, NO_REACTION, react, release, sprite, stepWalker, toyLine } from './logic'
+import { isHuman, overlayOf, petLabel, needsBreak, record, touchActivity, isNight, absenceSummary, act, adopt, formatEvent, merge, need, sadTransitions, parseCommand, recentEvents, rename, USAGE, bar, cycle, befriend, cheer, claimLeader, decay, emptyWorld, isTestCommand, meet, MEET_COOLDOWN, migrate, newWalker, NO_REACTION, react, release, stepWalker, toyLine, carriesToy, lookOf, statusLine, wordsOf } from './logic'
+import { PIXEL_WIDTH, pixelRows } from './pixels'
 
 const PANE = 'pets'
 const STORE_KEY = 'world'
@@ -71,13 +72,22 @@ async function heartbeat($: EngineInterface, me: string) {
   await change($, (w, n) => record(w, n, `${name} 提醒你休息一下`))
 }
 
+// The button around the pixel art keeps a column at its left.
+const PIXEL_COLUMNS = PIXEL_WIDTH + 1
+// Pets roam the pane less this, whatever the art's width: how often they meet depends on it.
+const ROAM_MARGIN = 24
+// Blank rows of art over a sleeping pet, where its words go instead.
+const SLEEP_TOP = 3
+
 async function petsView($: EngineInterface, e: RenderInput<'Pane'>, bodyColumns: number) {
-    // bodyColumns is the pane's inner width; every art line is cut to fit it.
-    const width = Math.max(ART_WIDTH, bodyColumns || 34)
+    // bodyColumns is the pane's inner width. The selected pet is drawn; the others take a line each.
+    const width = Math.max(PIXEL_COLUMNS, bodyColumns || 34)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
     // Mobile draws no text field; there the name is changed with /pets rename.
     const Input = 'Input' in ui ? ui.Input : undefined
+    // Elsewhere a Button shows only its label, so there the art stands alone.
+    const isClickable = e.surface === 'terminal' || e.surface === 'desktop'
     const w = await read($, world)
     const isRenaming = await read($, renaming)
     const mood = await read($, reaction)
@@ -93,23 +103,40 @@ async function petsView($: EngineInterface, e: RenderInput<'Pane'>, bodyColumns:
         <Text dimColor>{isNight(now) ? '夜晚' : '白天'}</Text>
         {w.pets.length === 0 && <Text dimColor>還沒有寵物，按 c 領養貓、d 領養狗。</Text>}
         {w.pets.map((p, i) => {
-          const room = width - ART_WIDTH
+          const room = width - ROAM_MARGIN
           const overlay = overlayOf(p, i === w.selected, { reaction: mood, encounter, greetUntil, activity }, now, w.frame)
           const pos = stepWalker(walkers.get(p.id) ?? newWalker(room, w.frame, Math.random), p, now, w.frame, room, Math.random, overlay)
           walkers.set(p.id, pos)
-          const lines = sprite(p, now, w.frame, pos.right, pos.mode === 'rest', overlay).map(l => fit(' '.repeat(Math.round(pos.x)) + l, width).trimEnd() || ' ')
-          const toy = toyLine(p, now, w.frame, width)
-          if (toy !== '') lines.push(fit(toy, width).trimEnd())
           const isSel = i === w.selected
+          const look = lookOf(p, now, w.frame, pos.mode === 'rest', overlay)
+          const words = wordsOf(look, w.frame)
+          if (!isSel) return <Text dimColor wrap="truncate-end">{`  ${statusLine(p, words)}`}</Text>
+          const x = Math.round((pos.x / room) * (width - PIXEL_COLUMNS))
+          const top = look.pose === 'sleep' ? SLEEP_TOP : 0
+          const art = (
+            <Box flexDirection="column">
+              {pixelRows(p.kind, look, w.frame, pos.right, carriesToy(p, now)).slice(top).map(row => (
+                <Text wrap="truncate-end">
+                  {row.map(({ text, ...paint }) => (
+                    <Text {...paint}>{text}</Text>
+                  ))}
+                </Text>
+              ))}
+            </Box>
+          )
           return (
             <Box flexDirection="column">
-              <Text bold={isSel} dimColor={!isSel} wrap="truncate-end">
-                {isSel ? '> ' : '  '}
-                {petLabel(p, now)}
-              </Text>
-              {lines.map(line => (
-                <Text wrap="truncate-end">{line}</Text>
-              ))}
+              <Text bold wrap="truncate-end">{`> ${petLabel(p, now)}`}</Text>
+              {Array.from({ length: top }, () => <Text> </Text>)}
+              <Text wrap="truncate-end">{words === '' ? ' ' : ' '.repeat(x + (pos.right ? 20 : 4)) + words}</Text>
+              <Box marginLeft={x} mono>
+                {isClickable ? (
+                  <Button key="touch" label={`摸摸${p.name}`} plain onPress={busy(() => change($, (all, n) => act(all, 'pet', n)))}>
+                    {art}
+                  </Button>
+                ) : art}
+              </Box>
+              <Text wrap="truncate-end">{toyLine(p, now, w.frame, width).trimEnd() || ' '}</Text>
               <Text dimColor wrap="truncate-end">
                 飽{bar(p.full)} 樂{bar(p.fun)} 精{bar(p.energy)}
               </Text>

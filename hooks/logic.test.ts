@@ -3,7 +3,7 @@ import type { Pet, World } from '../types'
 import type { Scene, Trait } from './logic'
 import type { Overlay } from './logic'
 import { alone, NOON, withTrait } from './fixtures'
-import { overlayOf, greetOverlay, hasPerk, petLabel, trait, breakOverlay, needsBreak, touchActivity, isNight, sadTransitions, absenceSummary, act, adopt, ageLabel, ageMonths, isBirthday, ART_WIDTH, formatEvent, MAX_EVENTS, record, recentEvents, HUNGRY, TIRED, cycle, release, decay, emptyWorld, befriend, cheer, claimLeader, encounterOverlay, LEADER_TTL, fit, gait, GROWN_AFTER_DAYS, isGrown, meet, migrate, stageName, isTestCommand, merge, mood, need, newWalker, NO_REACTION, overlayFor, parseCommand, react, rename, sprite, stepWalker, TOYS, toyLine, toyOf } from './logic'
+import { overlayOf, greetOverlay, hasPerk, petLabel, trait, breakOverlay, needsBreak, touchActivity, isNight, sadTransitions, absenceSummary, act, adopt, ageLabel, ageMonths, isBirthday, formatEvent, MAX_EVENTS, record, recentEvents, HUNGRY, TIRED, cycle, release, decay, emptyWorld, befriend, cheer, claimLeader, encounterOverlay, LEADER_TTL, gait, GROWN_AFTER_DAYS, isGrown, meet, migrate, stageName, isTestCommand, merge, mood, need, newWalker, NO_REACTION, overlayFor, parseCommand, react, rename, lookOf, wordsOf, statusLine, carriesToy, stepWalker, TOYS, toyLine, toyOf } from './logic'
 
 test('adopt, feed, play, sleep', () => {
   let w = adopt(emptyWorld(0), 'cat', 0)
@@ -21,11 +21,6 @@ test('adopt, feed, play, sleep', () => {
 
   w = cycle(w)
   expect(w.selected).toBe(0)
-  for (const m of [0, 1]) {
-    for (const line of sprite(w.pets[0], 100_000, m)) expect(line.length).toBe(ART_WIDTH)
-  }
-  expect(fit('abc', 5)).toBe('abc  ')
-  expect(fit('abcdefg', 5)).toBe('abcde')
 })
 
 test('stats decay over time and cap at 12h', () => {
@@ -215,12 +210,10 @@ test('pets wander at random inside the pane', () => {
 test('a sad pet shows what it misses', () => {
   const cat = { ...adopt(emptyWorld(0), 'cat', 0).pets[0]!, fun: 3, heartsUntil: 0 }
   expect(need(cat)).toBe('play?')
-  expect(sprite(cat, 10, 0)[0]).toContain('play?')
-  expect(sprite(cat, 10, 2)[0]).toContain('...')
-  expect(sprite(cat, 10, 0).join('\n')).toContain('T.T')
-  for (const line of sprite(cat, 10, 0)) expect(line.length).toBe(ART_WIDTH)
+  expect(lookOf(cat, 10, 0)).toMatchObject({ mood: 'sad', pose: 'sit', bubble: 'play?' })
+  expect(lookOf(cat, 10, 2).bubble).toBe('...')
   const dog = { ...adopt(emptyWorld(0), 'dog', 0).pets[0]!, full: 5, heartsUntil: 0 }
-  expect(sprite(dog, 10, 0)[0]).toContain('food?')
+  expect(lookOf(dog, 10, 0).bubble).toBe('food?')
 })
 
 test('each play picks one of three toys', () => {
@@ -232,12 +225,12 @@ test('each play picks one of three toys', () => {
       const toy = TOYS[kind][toyOf(p)]!
       const glyph = toy.glyph
       if (toy.path === 'carry') {
-        // Carried in the mouth: on the sprite, facing either way, and no line of its own.
+        // Carried in the mouth, so it has no line of its own.
         expect(toyLine(p, t + 1, 0, 40)).toBe('')
-        expect(sprite(p, t + 1, 0, true)[2]).toContain(glyph)
-        for (const line of sprite(p, t + 1, 0, false)) expect(line.length).toBe(ART_WIDTH)
+        expect(carriesToy(p, t + 1)).toBe(true)
         continue
       }
+      expect(carriesToy(p, t + 1)).toBe(false)
       for (let f = 0; f < 10; f++) {
         const line = toyLine(p, t + 1, f, 40)
         expect(line.length).toBeLessThanOrEqual(40)
@@ -280,10 +273,9 @@ test('pets react to tests, failures and thinking', () => {
   const walker = { x: 5, right: true, mode: 'walk', left: 3, frame: 0 } as const
   expect(stepWalker(walker, cat, t, 1, 20, () => 0.5, spin)).toMatchObject({ x: 5, right: false })
   expect(stepWalker(walker, cat, t, 2, 20, () => 0.5, spin)).toMatchObject({ x: 5, right: true })
-  expect(sprite(cat, t, 0, true, false, spin)[0]).toContain('yay!')
-  for (const line of sprite(cat, t, 0, true, false, spin)) expect(line.length).toBe(ART_WIDTH)
+  expect(lookOf(cat, t, 0, false, spin).bubble).toBe('yay!')
   const asleep = act({ ...w, selected: 0 }, 'sleep', t).pets[0]!
-  expect(sprite(asleep, t + 1, 0, true, false, spin).join('')).not.toContain('yay!')
+  expect(lookOf(asleep, t + 1, 0, false, spin).bubble).toBe('')
 })
 
 test('pets standing together meet', () => {
@@ -337,15 +329,6 @@ test('pets start small and grow up after a week', () => {
   const grownUp = decay({ ...w, lastTick: 7 * day - 60000 }, 7 * day)
   expect(grownUp.note).toBe('旺財 長大了！')
 
-  // Baby and adult art both fill the frame, every pose and facing.
-  for (const p of w.pets) for (const now of [10_000, 8 * day]) for (const f of [0, 1]) for (const right of [true, false]) {
-    for (const line of sprite(p, now, f, right)) expect(line.length).toBe(ART_WIDTH)
-    for (const line of sprite(p, now, f, right, true)) expect(line.length).toBe(ART_WIDTH)
-    const asleep = act({ ...w, selected: w.pets.indexOf(p) }, 'sleep', now).pets[w.pets.indexOf(p)]!
-    for (const line of sprite(asleep, now + 1, f, right)) expect(line.length).toBe(ART_WIDTH)
-  }
-  expect(sprite(cat, 10_000, 0).join('')).not.toBe(sprite(cat, 8 * day, 0).join(''))
-  expect(sprite(dog, 10_000, 0).join('\n')).toContain('o\\___')
 })
 
 test('things that happen go in the log; refusals do not', () => {
@@ -464,11 +447,9 @@ test('pets show their age and have a birthday every 30 days', () => {
   expect(decay(after, 30 * day + 60000).events.filter(e => e.text.includes('個月')).length).toBe(1)
   expect(absenceSummary(after.events, 30 * day - 1)).toContain('咪咪 滿 1 個月')
 
-  // The birthday bubble shows on an idle pet and keeps the art width.
-  const bday = sprite({ ...cat, heartsUntil: 0 }, 30 * day + 1000, 0)
-  expect(bday[0]).toContain('bday!')
-  for (const line of bday) expect(line.length).toBe(ART_WIDTH)
-  expect(sprite({ ...cat, heartsUntil: 0 }, 31 * day, 0)[0]).not.toContain('bday!')
+  // The birthday bubble shows on an idle pet, that day only.
+  expect(lookOf({ ...cat, heartsUntil: 0 }, 30 * day + 1000, 0).bubble).toBe('bday!')
+  expect(lookOf({ ...cat, heartsUntil: 0 }, 31 * day, 0).bubble).not.toBe('bday!')
 })
 
 test('a pet that needs you is alerted once, and again only after it recovers', () => {
@@ -533,8 +514,8 @@ test('the selected pet asks for a break, blinking', () => {
   const hour = 3600000
   const due = { streakStart: 0, lastActive: 2 * hour, remindedStreak: 0 }
   const cat = { ...adopt(emptyWorld(0), 'cat', 0).pets[0]!, heartsUntil: 0 }
-  expect(sprite(cat, 2 * hour, 0, true, false, breakOverlay(due, 2 * hour, 0))[0]).toContain('break?')
-  expect(sprite(cat, 2 * hour, 4, true, false, breakOverlay(due, 2 * hour, 4))[0]).not.toContain('break?')
+  expect(lookOf(cat, 2 * hour, 0, false, breakOverlay(due, 2 * hour, 0)).bubble).toBe('break?')
+  expect(lookOf(cat, 2 * hour, 4, false, breakOverlay(due, 2 * hour, 4)).bubble).toBe('')
   expect(breakOverlay({ ...due, lastActive: hour }, hour, 0)).toBeUndefined()
 })
 
@@ -565,7 +546,7 @@ test('a due break wins every other bubble on the selected pet, whatever its mood
   const w = { ...emptyWorld(0), pets: [{ ...cat, full: 50 }] }
   const pets = [{ ...cat, fun: 5 }, act(w, 'sleep', now).pets[0]!, act(w, 'feed', now).pets[0]!, { ...cat, heartsUntil: now + 2 }]
   expect(pets.map(p => mood(p, now + 1))).toEqual(['sad', 'sleep', 'eat', 'love'])
-  for (const p of pets) expect(sprite(p, now + 1, 0, true, false, o)[0]).toContain('break?')
+  for (const p of pets) expect(wordsOf(lookOf(p, now + 1, 0, false, o), 0)).toBe('break?')
 })
 
 test('a pet asking for a break keeps walking', () => {
@@ -581,8 +562,7 @@ test('a pet asking for a break keeps walking', () => {
     xs.add(Math.round(walker.x))
   }
   expect(xs.size).toBeGreaterThan(3)
-  // Facing left it still reads the right way round.
-  expect(sprite(cat, now, 0, false, false, overlayOf(cat, true, scene, now, 0))[0]).toContain('break?')
+  expect(lookOf(cat, now, 0, false, overlayOf(cat, true, scene, now, 0))).toMatchObject({ pose: 'walkA', bubble: 'break?' })
 })
 
 test('a pet keeps the trait it was born with: ids map to the same traits as when traits shipped', () => {
@@ -671,7 +651,7 @@ test('a close pet says hi for 3 s and pats you when a call fails', () => {
   expect(greetOverlay({ ...cat, bond: 50 }, 2999, 3000)).toEqual({ hold: 'still', bubble: 'hi!' })
   expect(greetOverlay({ ...cat, bond: 50 }, 3000, 3000)).toBeUndefined()
   expect(greetOverlay({ ...cat, bond: 49 }, 0, 3000)).toBeUndefined()
-  expect(sprite(cat, 10, 0, true, false, greetOverlay({ ...cat, bond: 50 }, 0, 3000))[0]).toContain('hi!')
+  expect(lookOf(cat, 10, 0, false, greetOverlay({ ...cat, bond: 50 }, 0, 3000)).bubble).toBe('hi!')
 
   const failed = react(NO_REACTION, 'fail', 0)
   expect(overlayFor(failed, 0, 0, true, hasPerk({ ...cat, bond: 80 }, 'comfort'))?.bubble).toBe('*pat*')
@@ -686,8 +666,7 @@ test('the name label shows stage, age, trait and a heart per 25 bond', () => {
   expect(petLabel({ ...cat, bond: 100 }, 0)).toBe('貓貓（幼貓，0 天，貪吃，<3<3<3<3）')
 })
 
-test('every bubble on every kind, stage, pose and facing keeps the art width', () => {
-  const day = 86400000
+test('every bubble shows on an idle pet, and a due break on every mood', () => {
   const fail3 = react(react(react(NO_REACTION, 'fail', 0), 'fail', 0), 'fail', 0)
   const overlays: Overlay[] = [
     overlayFor(react(NO_REACTION, 'pass', 0), 0, 0, true)!,
@@ -701,17 +680,26 @@ test('every bubble on every kind, stage, pose and facing keeps the art width', (
   ]
   const bubbles = new Set(overlays.map(o => o.bubble))
   expect([...bubbles].sort()).toEqual(['!', '!!', '*pat*', '...', '..?', '?', 'break?', 'fun!', 'hi!', 'oops', 'paw!', 'yay!'].sort())
-  for (const kind of ['cat', 'dog'] as const) for (const now of [10_000, 8 * day, 30 * day + 1000]) {
-    const p = { ...adopt(emptyWorld(0), kind, 0).pets[0]!, heartsUntil: 0 }
-    const one = { ...emptyWorld(0), pets: [{ ...p, full: 50 }] }
-    const moods = [p, { ...p, heartsUntil: now + 1 }, { ...p, full: 5 }, { ...p, fun: 5 }, { ...p, energy: 5 }, act({ ...emptyWorld(0), pets: [p] }, 'play', now).pets[0]!, act(one, 'sleep', now).pets[0]!, act(one, 'feed', now).pets[0]!]
-    for (const pet of moods) for (const f of [0, 1, 2, 3]) for (const right of [true, false]) for (const resting of [true, false]) {
-      for (const o of [undefined, ...overlays]) {
-        const lines = sprite(pet, now + 1, f, right, resting, o)
-        for (const line of lines) expect(line.length).toBe(ART_WIDTH)
-        // An idle pet shows every bubble facing either way; a break shows on every mood.
-        if (o && o.bubble && (pet === p || o.hold === 'none')) expect(lines[0]).toContain(o.bubble)
-      }
-    }
+  const now = 10_000
+  const p = { ...adopt(emptyWorld(0), 'cat', 0).pets[0]!, heartsUntil: 0 }
+  const one = { ...emptyWorld(0), pets: [{ ...p, full: 50 }] }
+  const busy = [{ ...p, heartsUntil: now + 2 }, { ...p, fun: 5 }, act(one, 'play', now).pets[0]!, act(one, 'sleep', now).pets[0]!, act(one, 'feed', now).pets[0]!]
+  for (const f of [0, 1, 2, 3]) for (const resting of [true, false]) for (const o of overlays) {
+    expect(wordsOf(lookOf(p, now + 1, f, resting, o), f)).toBe(o.bubble)
+    if (o.hold === 'none') for (const pet of busy) expect(wordsOf(lookOf(pet, now + 1, f, resting, o), f)).toBe(o.bubble)
   }
+})
+
+test('words over the head: a sleeper snores, a petted one loves you', () => {
+  const p = { ...adopt(emptyWorld(0), 'cat', 0).pets[0]!, heartsUntil: 0 }
+  const words = (pet: Pet, f: number) => wordsOf(lookOf(pet, 10, f), f)
+  expect([words(p, 0), words({ ...p, sleepingUntil: 20 }, 0), words({ ...p, sleepingUntil: 20 }, 1), words({ ...p, heartsUntil: 20 }, 0)]).toEqual(['', 'z ', 'Zz', '<3'])
+})
+
+test('a pet that is not drawn fits on one line with what it would say', () => {
+  const p = { ...adopt(emptyWorld(0), 'cat', 0).pets[0]!, full: 66.6, fun: 40, energy: 9 }
+  expect(statusLine(p, '')).toBe('咪咪  飽67 樂40 精9')
+  expect(statusLine(p, 'zzz?')).toBe('咪咪  飽67 樂40 精9  zzz?')
+  expect(statusLine({ ...p, name: '一二三四五六' }, '')).toBe('一二三四五六  飽67 樂40 精9')
+  expect(statusLine({ ...p, name: '一二三四五六七' }, '')).toBe('一二三四五..  飽67 樂40 精9')
 })

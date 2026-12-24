@@ -526,145 +526,6 @@ export function mood(p: Pet, now: number): Mood {
   return 'idle'
 }
 
-// ASCII only: no East Asian ambiguous-width glyphs (♥, █, ░ ...), which some
-// terminals draw two cells wide and which break the alignment. Sprites face
-// right; `mirror` flips them for walking left. FACE / EYE are swapped per mood.
-const CAT_ART: Record<string, string[]> = {
-  walkA: [
-    String.raw`           /\_/\ `,
-    String.raw`  .-------( FACE )`,
-    String.raw`~(         > ^ < `,
-    String.raw`  ` + '`' + String.raw`-/-/----\-\-' `,
-    String.raw`   / /      \ \  `,
-  ],
-  walkB: [
-    String.raw`           /\_/\ `,
-    String.raw`  .-------( FACE )`,
-    String.raw`~(         > ^ < `,
-    String.raw`  ` + '`' + String.raw`-|-|----|-|-' `,
-    String.raw`    | |    | |   `,
-  ],
-  sit: [
-    String.raw`      /\_/\  `,
-    String.raw`     ( FACE ) `,
-    String.raw`     (> ^ <)  `,
-    String.raw`    /|     |\ `,
-    String.raw`   (_|_____|_)~`,
-  ],
-  sleep: [
-    String.raw`              ZZ`,
-    String.raw`    .-------./\_/\ `,
-    String.raw` ~ (         FACE )`,
-    String.raw`    ` + '`' + String.raw`--------'----'`,
-    '',
-  ],
-}
-
-const DOG_ART: Record<string, string[]> = {
-  walkA: [
-    String.raw`              __    `,
-    String.raw`  \__________/ E\___ `,
-    String.raw`   (            ____)`,
-    String.raw`    \__ ______ /     `,
-    String.raw`    /_/      \_\     `,
-  ],
-  walkB: [
-    String.raw`              __    `,
-    String.raw`  \__________/ E\___ `,
-    String.raw`   (            ____)`,
-    String.raw`    \__ ______ /     `,
-    String.raw`     |_|    |_|      `,
-  ],
-  sit: [
-    String.raw`       __     `,
-    String.raw`      / E\___ `,
-    String.raw`     /    ___)`,
-    String.raw`    /  __/    `,
-    String.raw`   (__/_|_|  ~`,
-  ],
-  sleep: [
-    String.raw`                ZZ`,
-    String.raw`    ___________ __  `,
-    String.raw` ~ (          (E  \___`,
-    String.raw`    ` + '`' + String.raw`----------------'`,
-    '',
-  ],
-}
-
-const KITTEN_ART: Record<string, string[]> = {
-  walkA: [
-    String.raw`        /\_/\ `,
-    String.raw`   .---( FACE )`,
-    String.raw`  ~(    > ^ < `,
-    String.raw`    ` + '`' + String.raw`-/-/-\-\-' `,
-    String.raw`     / /   \ \  `,
-  ],
-  walkB: [
-    String.raw`        /\_/\ `,
-    String.raw`   .---( FACE )`,
-    String.raw`  ~(    > ^ < `,
-    String.raw`    ` + '`' + String.raw`-|-|-|-|-' `,
-    String.raw`      | |  | |  `,
-  ],
-  sit: [
-    String.raw`      /\_/\  `,
-    String.raw`     ( FACE ) `,
-    String.raw`     (> ^ <)  `,
-    String.raw`     /|   |\ `,
-    String.raw`    (_|___|_)~`,
-  ],
-  sleep: [
-    String.raw`            ZZ`,
-    String.raw`     .---./\_/\ `,
-    String.raw`  ~ (     FACE )`,
-    String.raw`     ` + '`' + String.raw`----'---'`,
-    '',
-  ],
-}
-
-const PUPPY_ART: Record<string, string[]> = {
-  walkA: [
-    String.raw`           __    `,
-    String.raw`   \______/ E\___ `,
-    String.raw`    (        ____)`,
-    String.raw`     \_ ____ /    `,
-    String.raw`     /_/   \_\    `,
-  ],
-  walkB: [
-    String.raw`           __    `,
-    String.raw`   \______/ E\___ `,
-    String.raw`    (        ____)`,
-    String.raw`     \_ ____ /    `,
-    String.raw`      |_|  |_|    `,
-  ],
-  sit: [
-    String.raw`      __     `,
-    String.raw`     / E\___ `,
-    String.raw`    /   ___) `,
-    String.raw`   /  _/     `,
-    String.raw`  (__/_|_| ~ `,
-  ],
-  sleep: [
-    String.raw`             ZZ`,
-    String.raw`    _______ __  `,
-    String.raw` ~ (      (E  \___`,
-    String.raw`    ` + '`' + String.raw`-----------'`,
-    '',
-  ],
-}
-
-export const ART_WIDTH = 24
-export const ART_HEIGHT = 5
-
-const CAT_FACE: Record<Mood, string> = { idle: 'o.o', love: '^.^', eat: 'o.o', play: 'O.O', sleep: '-.-', sad: 'T.T' }
-const DOG_EYE: Record<Mood, string> = { idle: 'o', love: '^', eat: 'o', play: 'O', sleep: '-', sad: 'T' }
-
-const MIRROR: Record<string, string> = { '/': '\\', '\\': '/', '(': ')', ')': '(', '<': '>', '>': '<', '`': "'", "'": '`', '[': ']', ']': '[', '{': '}', '}': '{' }
-
-export function mirror(line: string, width: number): string {
-  return [...line.padEnd(width)].reverse().map(c => MIRROR[c] ?? c).join('')
-}
-
 /** FNV-1a of the pet's id: fixed per pet, the same in every session. */
 function idHash(p: Pet): number {
   let h = 2166136261
@@ -735,34 +596,28 @@ export function stepWalker(w: Walker, p: Pet, now: number, frame: number, room: 
   return next
 }
 
-export function sprite(p: Pet, now: number, frame: number, right = true, resting = false, overlay?: Overlay): string[] {
+/** What a pet looks like now; how that is drawn is in pixels.ts. */
+export type Look = { mood: Mood; pose: 'walkA' | 'walkB' | 'sit' | 'sleep'; isBlinking: boolean; bubble: string }
+
+export function lookOf(p: Pet, now: number, frame: number, resting = false, overlay?: Overlay): Look {
   const m = mood(p, now)
-  const grown = isGrown(p, now)
-  const art = p.kind === 'cat' ? (grown ? CAT_ART : KITTEN_ART) : grown ? DOG_ART : PUPPY_ART
   // A break request shows whatever the pet is doing; other overlays only on a pet that is up and about.
   const shown = overlay !== undefined && (overlay.hold === 'none' || m === 'idle' || m === 'play') ? overlay : undefined
   const sitting = m === 'love' || m === 'eat' || m === 'sad' || resting || shown?.hold === 'still'
   const pose = m === 'sleep' ? 'sleep' : sitting ? 'sit' : frame % 2 === 0 ? 'walkA' : 'walkB'
-  let face = p.kind === 'cat' ? CAT_FACE[m] : DOG_EYE[m]
-  if (m === 'idle' && frame % 7 === 6) face = p.kind === 'cat' ? '-.-' : '-'
-  const zz = frame % 2 === 0 ? 'z ' : 'Zz'
-  let lines = art[pose].map(l => l.replace('FACE', face).replace('E\\', face + '\\').replace('(E', '(' + face).replace('ZZ', zz))
-  if (m === 'eat') lines[4] = lines[4].padEnd(15) + (frame % 2 === 0 ? '\\_/' : '\\~/')
-  // A carried toy sits in the mouth (the snout's row), so it moves and turns with the pet.
-  const toy = m === 'play' ? TOYS[p.kind][toyOf(p)] : undefined
-  if (toy?.path === 'carry') lines[2] = (lines[2] ?? '').replace(/\s*$/, '') + toy.glyph
-  if (!right && pose !== 'sit' && pose !== 'sleep') lines = lines.map(l => mirror(l, ART_WIDTH))
-  // Words go on after mirroring so they never read backwards. One bubble: the
-  // overlay's, else what a sad pet misses (between sighs), else a birthday.
-  const head = (text: string) => (lines[0] = (lines[0] ?? '').replace(/\s*$/, '') + text)
-  if (m === 'love') head(frame % 2 === 0 ? '  <3' : ' <3')
+  // One bubble: the overlay's, else what a sad pet misses (between sighs), else a birthday.
   const bubble = shown && shown.bubble !== '' ? shown.bubble
     : m === 'sad' ? (frame % 4 < 2 ? need(p) : '...')
     : (m === 'idle' || m === 'play') && isBirthday(p, now) ? 'bday!' : ''
-  // Over a sleeping pet the bubble takes the place of its z's, which leave no room beside them.
-  if (bubble !== '' && pose === 'sleep') lines[0] = (lines[0] ?? '').replace(zz, bubble)
-  else if (bubble !== '') head('  ' + bubble)
-  return lines.map(l => l.padEnd(ART_WIDTH).slice(0, ART_WIDTH))
+  return { mood: m, pose, isBlinking: m === 'idle' && frame % 7 === 6, bubble }
+}
+
+const snore = (frame: number) => (frame % 2 === 0 ? 'z ' : 'Zz')
+
+/** The words over a pet's head: its bubble, else a sleeper's z's or a petted one's heart. */
+export function wordsOf(look: Look, frame: number): string {
+  if (look.bubble !== '') return look.bubble
+  return look.mood === 'sleep' ? snore(frame) : look.mood === 'love' ? (frame % 2 === 0 ? '<3' : ' <3') : ''
 }
 
 type Toy = { glyph: string; note: string; path: 'bounce' | 'flick' | 'hop' | 'carry' }
@@ -792,6 +647,11 @@ export function need(p: Pet): string {
   return low === p.full ? 'food?' : low === p.fun ? 'play?' : 'zzz?'
 }
 
+/** Whether the pet runs with its toy in its mouth. */
+export function carriesToy(p: Pet, now: number): boolean {
+  return mood(p, now) === 'play' && TOYS[p.kind][toyOf(p)]?.path === 'carry'
+}
+
 export function toyLine(p: Pet, now: number, frame: number, width: number): string {
   if (mood(p, now) !== 'play' || width < 4) return ''
   const toy = TOYS[p.kind][toyOf(p)]!
@@ -810,7 +670,9 @@ export function bar(n: number, width = 6): string {
   return '[' + '#'.repeat(filled) + '-'.repeat(width - filled) + ']'
 }
 
-/** Pads or cuts a line to exactly `width` columns so nothing wraps. */
-export function fit(line: string, width: number): string {
-  return line.length > width ? line.slice(0, width) : line.padEnd(width)
+/** A pet that is not drawn, on one line; `words` is what it would say over its head. */
+export function statusLine(p: Pet, words: string): string {
+  // A long name would push the rest out of the pane.
+  const name = p.name.length > 6 ? `${p.name.slice(0, 5)}..` : p.name
+  return `${name}  飽${Math.round(p.full)} 樂${Math.round(p.fun)} 精${Math.round(p.energy)}${words === '' ? '' : `  ${words}`}`
 }

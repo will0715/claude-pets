@@ -2,16 +2,7 @@
 
 Keep a cat or a dog in a Claude Code side pane: feed it, pet it, play with it, let it sleep, give it a name.
 
-```
-           /\_/\                     __  play?
-  .-------( o.o )                   / T\___
-~(         > ^ <                   /    ___)
-  `-/-/----\-\-'                  /  __/
-   / /      \ \                  (__/_|_|  ~
-
-咪咪（貓，10 天，貪吃）  飽 [#####-]  樂 [####--]  精 [#####-]
-旺財（狗，10 天，好動）  飽 [#####-]  樂 [#-----]  精 [#####-]
-```
+![A cat and a dog walking, sad, eating and asleep](assets/preview.png)
 
 中文：[README.md](README.md)
 
@@ -29,6 +20,8 @@ Works in Claude Code in the terminal and in the Code tab of Claude Desktop.
 
 ## Use
 
+- The selected pet is drawn as pixel art and wanders around; click it to pet it. The others take one line each: name, stats and what they would say
+- The art is 28 columns wide, so the pane needs at least 29; in a narrower one its right side is cut off
 - `/pets` opens the pet pane (when the terminal is narrower than 144 columns, the automatic pane waits until it is wide enough; opening it with the command always works)
 - Pane keys (click the pane or press `ctrl+x tab` first):
 
@@ -65,10 +58,10 @@ Add a pet's name at the end to target it; without one, the command acts on the s
 - Fullness, fun and energy drop every minute (−1, −2, −1; sleeping restores energy +6)
 - Below 25 fullness a pet goes to eat by itself; below 20 energy it naps for 10 minutes. It eats first if it would wake up hungry. Time keeps passing while Claude Code is closed (up to 12 hours are caught up)
 - Pets do not play by themselves: fun comes from you
-- Any stat below 25 makes a pet sad: it sits still, its face turns `T.T`, and it shows what it misses (`food?` / `play?` / `zzz?`)
+- Any stat below 25 makes a pet sad: it sits still, sheds a tear, and it shows what it misses (`food?` / `play?` / `zzz?`)
 - Pets wander, dash and sit at random, each at its own speed
 - Playing picks a random toy (cats: yarn, wand, toy mouse; dogs: ball, frisbee, stick)
-- New pets are kittens and puppies and grow up after 7 days, with new art
+- New pets are kittens and puppies and grow up after 7 days, which changes what they are called (the art stays the same)
 - Age shows next to the name; every 30 days is a birthday, logged and shown as `bday!`
 - When two pets meet they may play together, sniff each other, or the cat may swat the dog
 - Events go to a log (up to 30); the pane shows the last two, and coming back after 30 minutes away shows a one-line summary
@@ -83,14 +76,15 @@ Pet data lives in each computer's Claude Code store, up to 4 pets.
 
 ## They watch you work
 
-- `pytest`, `npm test` or `claude plugin test` passes: every pet spins for 3 seconds with `yay!`, fun +5
+- `pytest`, `npm test` or `claude plugin test` passes: the selected pet spins for 3 seconds, and every pet shows `yay!` and gains 5 fun
 - A tool call fails: the selected pet sits for 2 seconds with `oops`; three failures in a row turn it into `...`
 - While Claude is thinking: pets sit and wait with a blinking `?`
 - Only local tool results are read: no model calls, no tokens
 
 ## How it's built
 
-- **Rules apart from rendering**: stats, personalities, bonds and encounters are pure functions in `hooks/logic.ts`; drawing the pane and listening to Claude Code events live in `hooks/register.tsx`, so the rules are tested without Claude Code running
+- **Rules apart from rendering**: stats, personalities, bonds and encounters are pure functions in `hooks/logic.ts`; drawing the pane and listening to Claude Code events live in `hooks/register.tsx`, and the art is in `hooks/pixels.ts`, so the rules are tested without Claude Code running
+- **The pixel art is colored text, not pictures**: each character draws two pixels with a half block. iTerm blinks every time a picture is replaced; text does not
 - **One set of pets across sessions**: every change reads the shared store and merges before writing, so one session never overwrites another with stale data; a heartbeat elects a leader session that alone triggers encounters and notifications
 - **Life goes on while closed**: on reopening, hunger, sleep and self-feeding are caught up from the time away (up to 12 hours)
 - **Reacts to your work without spending tokens**: test passes and failures are read from local tool results, never from the model
