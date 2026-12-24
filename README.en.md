@@ -20,7 +20,7 @@ Works in Claude Code in the terminal and in the Code tab of Claude Desktop.
 
 ## Use
 
-- The selected pet is drawn as pixel art and wanders around; click it to pet it. The others take one line each: name, stats and what they would say
+- Pets are drawn as pixel art and wander around; click one to pet it. Drawing two needs a pane about 34 rows tall, and each one more drawn takes 13; short of that the selected pet is drawn first and the others take one line each: name, stats and what they would say
 - The art is 28 columns wide, so the pane needs at least 29; in a narrower one its right side is cut off
 - `/pets` opens the pet pane (when the terminal is narrower than 144 columns, the automatic pane waits until it is wide enough; opening it with the command always works)
 - Pane keys (click the pane or press `ctrl+x tab` first):
@@ -76,7 +76,7 @@ Pet data lives in each computer's Claude Code store, up to 4 pets.
 
 ## They watch you work
 
-- `pytest`, `npm test` or `claude plugin test` passes: the selected pet spins for 3 seconds, and every pet shows `yay!` and gains 5 fun
+- `pytest`, `npm test` or `claude plugin test` passes: drawn pets that are free spin for 3 seconds, and every pet gains 5 fun
 - A tool call fails: the selected pet sits for 2 seconds with `oops`; three failures in a row turn it into `...`
 - While Claude is thinking: pets sit and wait with a blinking `?`
 - Only local tool results are read: no model calls, no tokens
@@ -84,7 +84,7 @@ Pet data lives in each computer's Claude Code store, up to 4 pets.
 ## How it's built
 
 - **Rules apart from rendering**: stats, personalities, bonds and encounters are pure functions in `hooks/logic.ts`; drawing the pane and listening to Claude Code events live in `hooks/register.tsx`, and the art is in `hooks/pixels.ts`, so the rules are tested without Claude Code running
-- **The pixel art is colored text, not pictures**: each character draws two pixels with a half block. iTerm blinks every time a picture is replaced; text does not
+- **One set of pixel art, drawn two ways**: a terminal gets colored text, two pixels to a character, because iTerm blinks every time a picture is replaced; elsewhere lines of text have gaps between them, so it is an SVG
 - **One set of pets across sessions**: every change reads the shared store and merges before writing, so one session never overwrites another with stale data; a heartbeat elects a leader session that alone triggers encounters and notifications
 - **Life goes on while closed**: on reopening, hunger, sleep and self-feeding are caught up from the time away (up to 12 hours)
 - **Reacts to your work without spending tokens**: test passes and failures are read from local tool results, never from the model

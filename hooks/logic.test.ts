@@ -3,7 +3,7 @@ import type { Pet, World } from '../types'
 import type { Scene, Trait } from './logic'
 import type { Overlay } from './logic'
 import { alone, NOON, withTrait } from './fixtures'
-import { overlayOf, greetOverlay, hasPerk, petLabel, trait, breakOverlay, needsBreak, touchActivity, isNight, sadTransitions, absenceSummary, act, adopt, ageLabel, ageMonths, isBirthday, formatEvent, MAX_EVENTS, record, recentEvents, HUNGRY, TIRED, cycle, release, decay, emptyWorld, befriend, cheer, claimLeader, encounterOverlay, LEADER_TTL, gait, GROWN_AFTER_DAYS, isGrown, meet, migrate, stageName, isTestCommand, merge, mood, need, newWalker, NO_REACTION, overlayFor, parseCommand, react, rename, lookOf, wordsOf, statusLine, carriesToy, stepWalker, TOYS, toyLine, toyOf } from './logic'
+import { overlayOf, greetOverlay, hasPerk, petLabel, trait, breakOverlay, needsBreak, touchActivity, isNight, sadTransitions, absenceSummary, act, adopt, ageLabel, ageMonths, isBirthday, formatEvent, MAX_EVENTS, record, recentEvents, HUNGRY, TIRED, cycle, release, decay, emptyWorld, befriend, cheer, claimLeader, encounterOverlay, LEADER_TTL, gait, GROWN_AFTER_DAYS, isGrown, meet, migrate, stageName, isTestCommand, merge, mood, need, newWalker, NO_REACTION, overlayFor, parseCommand, react, rename, lookOf, wordsOf, statusLine, stepWalker, activeToy, toyOf } from './logic'
 
 test('adopt, feed, play, sleep', () => {
   let w = adopt(emptyWorld(0), 'cat', 0)
@@ -222,20 +222,8 @@ test('each play picks one of three toys', () => {
     expect(notes.size).toBe(3)
     for (const t of [0, 1000, 2000]) {
       const p = act(adopt(emptyWorld(0), kind, 0), 'play', t).pets[0]!
-      const toy = TOYS[kind][toyOf(p)]!
-      const glyph = toy.glyph
-      if (toy.path === 'carry') {
-        // Carried in the mouth, so it has no line of its own.
-        expect(toyLine(p, t + 1, 0, 40)).toBe('')
-        expect(carriesToy(p, t + 1)).toBe(true)
-        continue
-      }
-      expect(carriesToy(p, t + 1)).toBe(false)
-      for (let f = 0; f < 10; f++) {
-        const line = toyLine(p, t + 1, f, 40)
-        expect(line.length).toBeLessThanOrEqual(40)
-        expect(line.trim()).toBe(glyph)
-      }
+      expect(activeToy(p, t + 1)).toBeDefined()
+      expect(activeToy(p, p.playingUntil)).toBeUndefined()
     }
   }
 })

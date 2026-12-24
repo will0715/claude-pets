@@ -1,8 +1,9 @@
 import type { Kind } from '../types'
-import type { Look } from './logic'
+import type { Look, Toy } from './logic'
 
 // The pets as pixel art, from two 32x24 drawings trimmed at the sides; one letter per pixel.
-// Drawn as colored text, not pictures: iTerm blinks each time a picture is replaced.
+// A terminal gets colored text, as iTerm blinks each time a picture is replaced; everywhere else
+// lines of text have gaps between them, which cut the art into strips, so there it is an SVG.
 // Four near-repeated rows of each are left out: in a typical terminal half a cell is 1.2 times as tall as wide.
 type Face = 'open' | 'blink' | 'happy' | 'sad'
 type Pose = 'stand' | 'step' | 'sit' | 'eat' | 'eatDown' | 'sleep'
@@ -64,11 +65,11 @@ const ART: Record<Kind, Art> = {
       '.....oooooooooroooowwwww....',
       '....ooooooooooorrrrrrr......',
       '....ooooooooooooowwww.......',
-      '....ooooowwwoooowwooo.......',
-      '...oooooowwwooooooooo.......',
-      '....wwwwwwwwooww.owwww......',
+      '....oooooooooooowwooo.......',
+      '...oooooooooooooooooo.......',
+      '...ooo.ss......ss.ooo.......',
     ],
-    feet: '....wwww.....wwww.ww........',
+    feet: '..www..ss......ss..www......',
     step: ['...oooooooooooooooooo.......', '...ss.ooo......ooo.ss.......', '...ss.www......www.ss.......'],
     eyeRow: 5,
     eyes: [[17, 18], [23, 23]],
@@ -81,7 +82,7 @@ export const PIXEL_WIDTH = 28
 export const PIXEL_HEIGHT = 20
 const EMPTY = '.'.repeat(PIXEL_WIDTH)
 
-const SHARED: Record<string, string> = { t: '#6fc3f7', b: '#4a90c8', f: '#b5713a' }
+const SHARED: Record<string, string> = { t: '#6fc3f7', b: '#4a90c8', f: '#b5713a', h: '#ff4d6d', i: '#ffd0d8' }
 
 /** The art's letters, for checking it. */
 export const inks = (kind: Kind): Set<string> => new Set(['.', ...Object.keys(ART[kind].colors), ...Object.keys(SHARED)])
@@ -159,7 +160,7 @@ function poseOf(look: Look, frame: number): Pose {
 
 function faceOf(look: Look): Face {
   if (look.mood === 'sleep' || look.isBlinking) return 'blink'
-  return look.mood === 'love' ? 'happy' : look.mood === 'sad' ? 'sad' : 'open'
+  return look.mood === 'love' || look.isHappy ? 'happy' : look.mood === 'sad' ? 'sad' : 'open'
 }
 
 // The stick a dog runs with, in its mouth.
@@ -168,16 +169,77 @@ function withStick(art: string[], pose: Pose): string[] {
   return art.map((row, y) => (y === mouth ? row.slice(0, 20) + 'ffffffff' : row))
 }
 
+const HEART = ['.hh.hh.', 'hihhhhh', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...']
+
+// A petted one's heart, bobbing in the empty corner behind its head.
+function withHeart(art: string[], frame: number): string[] {
+  const from = frame % 2
+  return art.map((row, y) => {
+    const heart = HEART[y - from]
+    return heart ? [...row].map((c, x) => (c === '.' ? (heart[x] ?? c) : c)).join('') : row
+  })
+}
+
 export type Run = { text: string; color?: string; backgroundColor?: string }
 
-/** The pet as rows of colored text: a half block shows two pixels, one above the other. */
-export function pixelRows(kind: Kind, look: Look, frame: number, isRight: boolean, carries: boolean): Run[][] {
+/** Rows of pixel colors, `undefined` where nothing is drawn. */
+export type Pixels = (string | undefined)[][]
+
+/** The pet as it looks now. */
+export function petArt(kind: Kind, look: Look, frame: number, isRight: boolean, carries: boolean): Pixels {
   const pose = poseOf(look, frame)
-  const whole = grid(kind, pose, faceOf(look))
-  const art = (carries ? withStick(whole, pose) : whole).map(row => (isRight ? [...row] : [...row].reverse()).map(c => ART[kind].colors[c] ?? SHARED[c]))
-  return Array.from({ length: PIXEL_HEIGHT / 2 }, (_, y) => {
+  const plain = grid(kind, pose, faceOf(look))
+  const whole = look.mood === 'love' ? withHeart(plain, frame) : plain
+  return (carries ? withStick(whole, pose) : whole).map(row => (isRight ? [...row] : [...row].reverse()).map(c => ART[kind].colors[c] ?? SHARED[c]))
+}
+
+// A stick is drawn in the dog's mouth instead.
+const TOY_ART: Record<Toy['name'], string[]> = {
+  yarn: ['.yyyy...', 'yYyyYy..', 'yyYYyy..', '.yyyyyyy'],
+  wand: ['......gg', '....ggGg', '..ffgGg.', 'ff......'],
+  mouse: ['.....mm.', '..mmmmm.', 'pmmmmkmp', '..m..m..'],
+  ball: ['.rr.', 'rwrr', 'rrrr', '.rr.'],
+  frisbee: ['........', '.cccccc.', 'ccCCCCcc', '.cccccc.'],
+  stick: [],
+}
+const TOY_COLORS: Record<string, string> = {
+  y: '#e85d9c', Y: '#b83d78', g: '#5ec46b', G: '#3b9a4b', f: '#b5713a', m: '#a9b0bd', p: '#ff96b4', k: '#3c1e14', r: '#e2504a', w: '#ffffff', c: '#35b5d6', C: '#1f8aa8',
+}
+// The pixel rows a toy's top goes through as it moves, and where it is once caught (a dog holds its toy in its mouth).
+const TOY_TOP: Record<Toy['name'], { moving: number[]; caught: number }> = {
+  yarn: { moving: [16], caught: 16 },
+  wand: { moving: [3, 5, 7, 5], caught: 9 },
+  mouse: { moving: [16], caught: 16 },
+  ball: { moving: [16, 12, 10, 12], caught: 9 },
+  frisbee: { moving: [8, 7, 6, 7], caught: 9 },
+  stick: { moving: [0], caught: 0 },
+}
+
+export const toyWidth = (name: Toy['name']): number => TOY_ART[name][0]?.length ?? 0
+
+export function toyArt(name: Toy['name']): Pixels {
+  return TOY_ART[name].map(row => [...row].map(c => TOY_COLORS[c]))
+}
+
+/** The pet alone in a picture `columns` wide. */
+export const placed = (pet: Pixels, at: number, columns: number): Pixels => pet.map(row => Array.from({ length: columns }, (_, x) => row[x - at]))
+
+/** A pet and its loose toy in one picture `columns` wide, the toy in front. */
+export function playArt(pet: Pixels, name: Toy['name'], at: { pet: number; toy: number; to: number; held: number; tick: number }, columns: number): Pixels {
+  const { moving, caught } = TOY_TOP[name]
+  const isMoving = at.toy !== at.to
+  const top = at.held > 0 ? caught : isMoving ? moving[at.tick % moving.length]! : moving[0]!
+  // A mouse faces the way it runs; yarn turns over as it rolls.
+  const isFlipped = name === 'mouse' ? at.to < at.toy : name === 'yarn' && isMoving && at.tick % 2 === 1
+  const toy = toyArt(name).map(row => (isFlipped ? row.toReversed() : row))
+  return pet.map((row, y) => Array.from({ length: columns }, (_, x) => toy[y - top]?.[x - at.toy] ?? row[x - at.pet]))
+}
+
+/** For a terminal: rows of colored text, where a half block shows two pixels, one above the other. */
+export function halfBlocks(art: Pixels): Run[][] {
+  return Array.from({ length: art.length / 2 }, (_, y) => {
     const runs: Run[] = []
-    for (let x = 0; x < PIXEL_WIDTH; x++) {
+    for (let x = 0; x < (art[0]?.length ?? 0); x++) {
       const top = art[y * 2]?.[x]
       const bottom = art[y * 2 + 1]?.[x]
       const cell: Run = top ? { text: '▀', color: top, ...(bottom && { backgroundColor: bottom }) } : bottom ? { text: '▄', color: bottom } : { text: ' ' }
@@ -187,4 +249,26 @@ export function pixelRows(kind: Kind, look: Look, frame: number, isRight: boolea
     }
     return runs
   })
+}
+
+// A pixel in CSS pixels, a little tall as in a terminal.
+const SVG_X = 7
+const SVG_Y = 8
+
+/** For everywhere else: one SVG, a rectangle for each run of one color. */
+export function svgOf(art: Pixels): { source: string; width: number; height: number } {
+  const width = (art[0]?.length ?? 0) * SVG_X
+  const height = art.length * SVG_Y
+  const rects = art.flatMap((row, y) => {
+    const found: string[] = []
+    for (let x = 0; x < row.length; ) {
+      const color = row[x]
+      let end = x + 1
+      while (end < row.length && row[end] === color) end++
+      if (color) found.push(`<rect x="${x * SVG_X}" y="${y * SVG_Y}" width="${(end - x) * SVG_X}" height="${SVG_Y}" fill="${color}"/>`)
+      x = end
+    }
+    return found
+  })
+  return { source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges">${rects.join('')}</svg>`, width, height }
 }

@@ -263,6 +263,12 @@ export function act(world: World, action: Action, now: number): World {
   return record({ ...world, pets }, now, note)
 }
 
+/** Pets the one with this id and selects it, as naming a pet in a command does. */
+export function petOne(world: World, id: string, now: number): World {
+  const selected = world.pets.findIndex(p => p.id === id)
+  return selected < 0 ? world : act({ ...world, selected }, 'pet', now)
+}
+
 export function cycle(world: World): World {
   if (world.pets.length === 0) return world
   const selected = (world.selected + 1) % world.pets.length
@@ -597,7 +603,7 @@ export function stepWalker(w: Walker, p: Pet, now: number, frame: number, room: 
 }
 
 /** What a pet looks like now; how that is drawn is in pixels.ts. */
-export type Look = { mood: Mood; pose: 'walkA' | 'walkB' | 'sit' | 'sleep'; isBlinking: boolean; bubble: string }
+export type Look = { mood: Mood; pose: 'walkA' | 'walkB' | 'sit' | 'sleep'; isBlinking: boolean; bubble: string; isHappy?: boolean }
 
 export function lookOf(p: Pet, now: number, frame: number, resting = false, overlay?: Overlay): Look {
   const m = mood(p, now)
@@ -620,19 +626,19 @@ export function wordsOf(look: Look, frame: number): string {
   return look.mood === 'sleep' ? snore(frame) : look.mood === 'love' ? (frame % 2 === 0 ? '<3' : ' <3') : ''
 }
 
-type Toy = { glyph: string; note: string; path: 'bounce' | 'flick' | 'hop' | 'carry' }
+export type Toy = { name: 'yarn' | 'wand' | 'mouse' | 'ball' | 'frisbee' | 'stick'; note: string }
 
-/** Each play picks one toy; each toy moves its own way along the line under the pet. */
+/** Each play picks one toy. */
 export const TOYS: Record<Kind, Toy[]> = {
   cat: [
-    { glyph: '@', note: '撲向毛線球！', path: 'bounce' },
-    { glyph: '~>', note: '追著逗貓棒跳來跳去！', path: 'flick' },
-    { glyph: '<:3', note: '在抓玩具老鼠！', path: 'hop' },
+    { name: 'yarn', note: '撲向毛線球！' },
+    { name: 'wand', note: '追著逗貓棒跳來跳去！' },
+    { name: 'mouse', note: '在抓玩具老鼠！' },
   ],
   dog: [
-    { glyph: 'o', note: '追著球跑！', path: 'bounce' },
-    { glyph: '==', note: '跳起來接飛盤！', path: 'flick' },
-    { glyph: '--/', note: '叼著樹枝跑來跑去！', path: 'carry' },
+    { name: 'ball', note: '追著球跑！' },
+    { name: 'frisbee', note: '跳起來接飛盤！' },
+    { name: 'stick', note: '叼著樹枝跑來跑去！' },
   ],
 }
 
@@ -647,27 +653,25 @@ export function need(p: Pet): string {
   return low === p.full ? 'food?' : low === p.fun ? 'play?' : 'zzz?'
 }
 
-/** Whether the pet runs with its toy in its mouth. */
-export function carriesToy(p: Pet, now: number): boolean {
-  return mood(p, now) === 'play' && TOYS[p.kind][toyOf(p)]?.path === 'carry'
-}
-
-export function toyLine(p: Pet, now: number, frame: number, width: number): string {
-  if (mood(p, now) !== 'play' || width < 4) return ''
-  const toy = TOYS[p.kind][toyOf(p)]!
-  if (toy.path === 'carry') return ''
-  const span = Math.max(1, width - toy.glyph.length)
-  const along = (speed: number) => {
-    const t = (frame * speed) % (span * 2)
-    return t < span ? t : span * 2 - t
-  }
-  const x = toy.path === 'bounce' ? along(3) : toy.path === 'flick' ? along(7) : Math.floor(Math.abs(Math.sin(frame * 1.7)) * span)
-  return ' '.repeat(x) + toy.glyph
+/** The toy the pet is playing with now, if any; a stick is in its mouth, any other is loose. */
+export function activeToy(p: Pet, now: number): Toy | undefined {
+  return mood(p, now) === 'play' ? TOYS[p.kind][toyOf(p)] : undefined
 }
 
 export function bar(n: number, width = 6): string {
   const filled = Math.round((n / 100) * width)
   return '[' + '#'.repeat(filled) + '-'.repeat(width - filled) + ']'
+}
+
+// Rows a drawn pet takes (name, words, 10 of art, stats), and the pane's own lines and buttons.
+const DRAWN_ROWS = 13
+const PANE_ROWS = 8
+
+/** Which pets are drawn in a pane `rows` tall: always the selected one, then the others in order while they fit; the rest take a line each. */
+export function drawnPets(count: number, selected: number, rows: number): Set<number> {
+  const room = Math.floor((rows - PANE_ROWS - count) / (DRAWN_ROWS - 1))
+  const others = Array.from({ length: count }, (_, i) => i).filter(i => i !== selected)
+  return new Set([selected, ...others.slice(0, Math.max(0, room - 1))])
 }
 
 /** A pet that is not drawn, on one line; `words` is what it would say over its head. */

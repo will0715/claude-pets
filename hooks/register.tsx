@@ -1,18 +1,25 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
-import type { Activity, Leader, Reaction, World } from '../types'
-import type { Encounter, Walker } from './logic'
-import { isHuman, overlayOf, petLabel, needsBreak, record, touchActivity, isNight, absenceSummary, act, adopt, formatEvent, merge, need, sadTransitions, parseCommand, recentEvents, rename, USAGE, bar, cycle, befriend, cheer, claimLeader, decay, emptyWorld, isTestCommand, meet, MEET_COOLDOWN, migrate, newWalker, NO_REACTION, react, release, stepWalker, toyLine, carriesToy, lookOf, statusLine, wordsOf } from './logic'
-import { PIXEL_WIDTH, pixelRows } from './pixels'
+import type { Activity, Leader, Pet, Reaction, World } from '../types'
+import type { Encounter, Toy, Walker } from './logic'
+import { isHuman, overlayOf, petLabel, needsBreak, record, touchActivity, isNight, absenceSummary, act, adopt, formatEvent, merge, need, sadTransitions, parseCommand, recentEvents, rename, USAGE, bar, cycle, befriend, cheer, claimLeader, decay, emptyWorld, isTestCommand, meet, MEET_COOLDOWN, migrate, newWalker, NO_REACTION, react, release, stepWalker, activeToy, gait, lookOf, drawnPets, petOne, statusLine, wordsOf } from './logic'
+import { halfBlocks, petArt, PIXEL_WIDTH, placed, playArt, svgOf } from './pixels'
+import type { Pixels } from './pixels'
+import { CHASE_TICK, startChase, stepChase } from './chase'
+import type { Chase } from './chase'
 
 const PANE = 'pets'
 const STORE_KEY = 'world'
 const world = atom({ plugin: 'pets', key: 'world' } as const, emptyWorld(0))
 const renaming = atom({ plugin: 'pets', key: 'renaming' } as const, false)
 const reaction = atom({ plugin: 'pets', key: 'reaction' } as const, NO_REACTION)
+// Ticks while a pet is after a loose toy, which moves faster than the frame.
+const beat = atom({ plugin: 'pets', key: 'beat' } as const, 0)
 // Where each pet is and what it is doing; drawing only, so a reload starts it afresh.
 const walkers = new Map<string, Walker>()
+// The pets after a loose toy, by id.
+const chases = new Map<string, Chase>()
 // The meeting going on, if any, and the frame after which the next may start.
 let encounter: Encounter | null = null
 let nextMeet = 0
@@ -30,8 +37,21 @@ async function change($: EngineInterface, fn: (w: World, now: number) => World) 
   const now = await $.clock.now()
   const saved = (await $.store.get(STORE_KEY)) as World | undefined
   const w = await update($, world, cur => fn(decay(migrate(merge(saved, cur), now), now), now))
+  runChases($, w, now)
   await $.store.set(STORE_KEY, { ...w, frame: 0 })
   if (isLeader) await alertSad($, w)
+}
+
+// The faster timer runs only while a pet is after a loose toy.
+let chaseTimer: { cancel: () => void } | undefined
+function runChases($: EngineInterface, w: World, now: number) {
+  if (chaseTimer || !w.pets.some(p => looseToy(p, now))) return
+  chaseTimer = $.clock.every(CHASE_TICK, async () => {
+    const at = await $.clock.now()
+    if ((await read($, world)).pets.some(p => looseToy(p, at))) return void (await update($, beat, n => n + 1))
+    chaseTimer?.cancel()
+    chaseTimer = undefined
+  })
 }
 
 // The alerted ids live in the store so a new leader or a reload does not toast them again.
@@ -79,18 +99,26 @@ const ROAM_MARGIN = 24
 // Blank rows of art over a sleeping pet, where its words go instead.
 const SLEEP_TOP = 3
 
-async function petsView($: EngineInterface, e: RenderInput<'Pane'>, bodyColumns: number) {
-    // bodyColumns is the pane's inner width. The selected pet is drawn; the others take a line each.
+function looseToy(p: Pet, now: number): Toy | undefined {
+  const toy = activeToy(p, now)
+  return toy?.name === 'stick' ? undefined : toy
+}
+
+async function petsView($: EngineInterface, e: RenderInput<'Pane'>, bodyColumns: number, bodyRows: number) {
+    // bodyColumns is the pane's inner width. A pet with no room to be drawn takes a line.
     const width = Math.max(PIXEL_COLUMNS, bodyColumns || 34)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
     // Mobile draws no text field; there the name is changed with /pets rename.
     const Input = 'Input' in ui ? ui.Input : undefined
+    // The terminal lists an Svg too, but draws nothing for it.
+    const Svg = e.surface !== 'terminal' && 'Svg' in ui ? ui.Svg : undefined
     // Elsewhere a Button shows only its label, so there the art stands alone.
     const isClickable = e.surface === 'terminal' || e.surface === 'desktop'
     const w = await read($, world)
     const isRenaming = await read($, renaming)
     const mood = await read($, reaction)
+    await read($, beat)
     const current = w.pets[w.selected]
     const now = await $.clock.now()
     const busy = (fn: () => unknown) => () => {
@@ -98,6 +126,7 @@ async function petsView($: EngineInterface, e: RenderInput<'Pane'>, bodyColumns:
       void fn()
     }
 
+    const drawn = drawnPets(w.pets.length, w.selected, bodyRows)
     return (
       <Box flexDirection="column">
         <Text dimColor>{isNight(now) ? '夜晚' : '白天'}</Text>
@@ -105,38 +134,65 @@ async function petsView($: EngineInterface, e: RenderInput<'Pane'>, bodyColumns:
         {w.pets.map((p, i) => {
           const room = width - ROAM_MARGIN
           const overlay = overlayOf(p, i === w.selected, { reaction: mood, encounter, greetUntil, activity }, now, w.frame)
-          const pos = stepWalker(walkers.get(p.id) ?? newWalker(room, w.frame, Math.random), p, now, w.frame, room, Math.random, overlay)
+          const span = width - PIXEL_COLUMNS
+          const toy = looseToy(p, now)
+          let pos = walkers.get(p.id) ?? newWalker(room, w.frame, Math.random)
+          let chase = chases.get(p.id)
+          if (toy) {
+            if (chase?.until !== p.playingUntil) chase = startChase(toy.name, Math.round((pos.x / room) * span), pos.right, width - 1, now, p.playingUntil)
+            chase = stepChase(chase, toy.name, width - 1, now, gait(p).speed)
+            chases.set(p.id, chase)
+            // The pet walks on from where the chase leaves it.
+            pos = { ...pos, x: span > 0 ? (chase.pet / span) * room : pos.x, right: chase.right, left: 0, frame: w.frame }
+          } else {
+            chase = undefined
+            chases.delete(p.id)
+            pos = stepWalker(pos, p, now, w.frame, room, Math.random, overlay)
+          }
           walkers.set(p.id, pos)
           const isSel = i === w.selected
-          const look = lookOf(p, now, w.frame, pos.mode === 'rest', overlay)
+          // Nothing holds a pet still in a chase but its catch.
+          const look = chase
+            ? { ...lookOf(p, now, chase.tick, chase.held > 0, overlay && { ...overlay, hold: 'none' }), isHappy: chase.held > 0 }
+            : lookOf(p, now, w.frame, pos.mode === 'rest', overlay)
           const words = wordsOf(look, w.frame)
-          if (!isSel) return <Text dimColor wrap="truncate-end">{`  ${statusLine(p, words)}`}</Text>
-          const x = Math.round((pos.x / room) * (width - PIXEL_COLUMNS))
+          if (!drawn.has(i)) return <Text dimColor wrap="truncate-end">{`  ${statusLine(p, words)}`}</Text>
+          // A drawn pet has its heart in the picture.
+          const said = look.mood === 'love' ? look.bubble : words
+          const x = Math.round((pos.x / room) * span)
           const top = look.pose === 'sleep' ? SLEEP_TOP : 0
-          const art = (
+          const paint = (art: Pixels, alt: string) => Svg ? <Svg {...svgOf(art)} alt={alt} /> : (
             <Box flexDirection="column">
-              {pixelRows(p.kind, look, w.frame, pos.right, carriesToy(p, now)).slice(top).map(row => (
+              {halfBlocks(art).map(row => (
                 <Text wrap="truncate-end">
-                  {row.map(({ text, ...paint }) => (
-                    <Text {...paint}>{text}</Text>
+                  {row.map(({ text, ...colors }) => (
+                    <Text {...colors}>{text}</Text>
                   ))}
                 </Text>
               ))}
             </Box>
           )
+          const pet = petArt(p.kind, look, w.frame, pos.right, activeToy(p, now)?.name === 'stick').slice(top * 2)
+          // With a loose toy the picture spans the pane, so both move inside it. An SVG always does:
+          // its pixels and the layout's columns differ in width, and the pet would jump between the two.
+          const isWide = chase !== undefined || Svg !== undefined
+          const art = paint(toy && chase ? playArt(pet, toy.name, chase, width - 1) : isWide ? placed(pet, x, width - 1) : pet, p.name)
+          const wordsAt = x + (pos.right ? 20 : 4)
           return (
             <Box flexDirection="column">
-              <Text bold wrap="truncate-end">{`> ${petLabel(p, now)}`}</Text>
+              <Text bold={isSel} dimColor={!isSel} wrap="truncate-end">{`${isSel ? '>' : ' '} ${petLabel(p, now)}`}</Text>
               {Array.from({ length: top }, () => <Text> </Text>)}
-              <Text wrap="truncate-end">{words === '' ? ' ' : ' '.repeat(x + (pos.right ? 20 : 4)) + words}</Text>
-              <Box marginLeft={x} mono>
+              <Box flexDirection="row" marginLeft={Svg ? 0 : wordsAt}>
+                {Svg && paint([Array.from({ length: wordsAt })], ' ')}
+                <Text wrap="truncate-end">{said || ' '}</Text>
+              </Box>
+              <Box marginLeft={isWide ? 0 : x} mono>
                 {isClickable ? (
-                  <Button key="touch" label={`摸摸${p.name}`} plain onPress={busy(() => change($, (all, n) => act(all, 'pet', n)))}>
+                  <Button key={`touch-${p.id}`} label={`摸摸${p.name}`} plain onPress={busy(() => change($, (all, n) => petOne(all, p.id, n)))}>
                     {art}
                   </Button>
                 ) : art}
               </Box>
-              <Text wrap="truncate-end">{toyLine(p, now, w.frame, width).trimEnd() || ' '}</Text>
               <Text dimColor wrap="truncate-end">
                 飽{bar(p.full)} 樂{bar(p.fun)} 精{bar(p.energy)}
               </Text>
@@ -214,6 +270,7 @@ export const register: Register = on => {
 
     $.clock.every(800, async () => {
       const w = await update($, world, cur => ({ ...cur, frame: cur.frame + 1 }))
+      runChases($, w, await $.clock.now())
       if (!isLeader) return
       // Pets standing together may meet, once the last meeting has worn off.
       if (w.frame < nextMeet || w.pets.length < 2) return
@@ -263,7 +320,7 @@ export const register: Register = on => {
     return { text: '寵物 pane 已打開。點 pane 或按 ctrl+x tab 後可用快捷鍵。' }
   })
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => petsView($, e, e.props.bodyColumns))
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => petsView($, e, e.props.bodyColumns, e.props.scroll?.bodyRows ?? 0))
 
   // The pets watch the work: tests passing cheer them up, a failed call makes
   // the selected one wince, and they sit and wonder while the model thinks.

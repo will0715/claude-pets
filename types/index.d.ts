@@ -52,6 +52,6 @@ export type Reaction = {
 
 declare module 'claude-code' {
   interface PluginState {
-    pets: { world: World; renaming: boolean; reaction: Reaction }
+    pets: { world: World; renaming: boolean; reaction: Reaction; beat: number }
   }
 }
